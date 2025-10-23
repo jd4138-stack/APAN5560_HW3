@@ -42,7 +42,23 @@ def get_cifar10_loaders(
                               num_workers=num_workers, pin_memory=torch.cuda.is_available())
     return train_loader, val_loader, test_loader
 
-
+def get_mnist_loader(
+    data_root="datasets/mnist",
+    batch_size=128,
+    train=True,
+    num_workers=2,
+):
+    # Normalize to [-1, 1] because the Generator outputs with Tanh
+    tfm = transforms.Compose([
+        transforms.Resize((28, 28)),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.5], std=[0.5]),
+    ])
+    ds = datasets.MNIST(root=data_root, train=train, download=True, transform=tfm)
+    return DataLoader(
+        ds, batch_size=batch_size, shuffle=train, num_workers=num_workers,
+        pin_memory=torch.cuda.is_available()
+    )
 
 def get_data_loader(data_dir, batch_size=32, train=True):
     """

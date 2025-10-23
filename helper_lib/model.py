@@ -113,6 +113,58 @@ class EnhancedCNN(nn.Module):
         x = self.block3(x)   # -> 64 x 8 x 8
         x = torch.flatten(x, 1)
         return self.classifier(x)
+    
+class DCGANGenerator(nn.Module):
+    """
+    z: (N, 100) → FC → (N, 128, 7, 7)
+    ConvT: 128→64, k=4,s=2,p=1 → (N, 64, 14, 14), BN, ReLU
+    ConvT: 64→1,   k=4,s=2,p=1 → (N, 1, 28, 28), Tanh
+    """
+    def __init__(self, z_dim: int = 100):
+        super().__init__()
+        self.z_dim = z_dim
+        self.fc = nn.Linear(z_dim, 128 * 7 * 7)
+        self.net = nn.Sequential(
+            nn.ConvTranspose2d(128, 64, kernel_size=4, stride=2, padding=1, bias=False),
+            nn.BatchNorm2d(64),
+            nn.ReLU(inplace=True),
+
+            nn.ConvTranspose2d(64, 1, kernel_size=4, stride=2, padding=1, bias=True),
+            nn.Tanh(),
+        )
+
+    def forward(self, z):
+        x = self.fc(z).view(-1, 128, 7, 7)
+        return self.net(x)
+
+class DCGANDiscriminator(nn.Module):
+    """
+    x: (N, 1, 28, 28)
+    Conv: 1→64,  k=4,s=2,p=1 → (N, 64, 14, 14), LeakyReLU(0.2)
+    Conv: 64→128,k=4,s=2,p=1 → (N, 128, 7, 7), BN, LeakyReLU(0.2)
+    Flatten → Linear(128*7*7 → 1)  (logit; use BCEWithLogitsLoss)
+    """
+    def __init__(self):
+        super().__init__()
+        self.features = nn.Sequential(
+            nn.Conv2d(1, 64, kernel_size=4, stride=2, padding=1, bias=True),
+            nn.LeakyReLU(0.2, inplace=True),
+
+            nn.Conv2d(64, 128, kernel_size=4, stride=2, padding=1, bias=False),
+            nn.BatchNorm2d(128),
+            nn.LeakyReLU(0.2, inplace=True),
+        )
+        self.classifier = nn.Linear(128 * 7 * 7, 1)
+
+    def forward(self, x):
+        h = self.features(x)
+        h = h.view(h.size(0), -1)
+        return self.classifier(h)  # logits
+    
+def make_gan(z_dim: int = 100):
+    return DCGANGenerator(z_dim=z_dim), DCGANDiscriminator()
+
+
 
 # -------------------------
 # Factory

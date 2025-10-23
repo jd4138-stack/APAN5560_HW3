@@ -99,3 +99,78 @@ def train_model(model, train_loader, val_loader, criterion, optimizer, device='c
         model.load_state_dict(best_state_dict)
 
     return model
+
+def train_gan(model, data_loader, criterion, optimizer, device='cpu', epochs=10, z_dim=100):
+    """
+    model: {'G': generator, 'D': discriminator} or (G, D)
+    optimizer: {'G': optim_G, 'D': optim_D}
+    criterion: BCEWithLogitsLoss
+    Shows tqdm progress bars for epochs and batches.
+    """
+    # Unpack inputs
+    if isinstance(model, (tuple, list)):
+        G, D = model
+    else:
+        G, D = model['G'], model['D']
+    optim_G = optimizer['G']
+    optim_D = optimizer['D']
+
+    G.to(device).train()
+    D.to(device).train()
+
+    for epoch in range(1, epochs + 1):
+        g_loss_epoch = 0.0
+        d_loss_epoch = 0.0
+        n_seen = 0
+
+        # tqdm bar for batches in this epoch
+        pbar = tqdm(data_loader, desc=f"Epoch {epoch}/{epochs}", unit="batch")
+        for real, _ in pbar:
+            real = real.to(device)
+            bsz = real.size(0)
+            n_seen += bsz
+
+            # -----------------------
+            # Train Discriminator
+            # -----------------------
+            z = torch.randn(bsz, z_dim, device=device)
+            fake = G(z).detach()
+
+            real_lbl = torch.ones(bsz, 1, device=device)
+            fake_lbl = torch.zeros(bsz, 1, device=device)
+
+            D_real = D(real)
+            D_fake = D(fake)
+
+            loss_D_real = criterion(D_real, real_lbl)
+            loss_D_fake = criterion(D_fake, fake_lbl)
+            loss_D = 0.5 * (loss_D_real + loss_D_fake)
+
+            optim_D.zero_grad(set_to_none=True)
+            loss_D.backward()
+            optim_D.step()
+
+            # -----------------------
+            # Train Generator
+            # -----------------------
+            z = torch.randn(bsz, z_dim, device=device)
+            gen = G(z)
+            D_gen = D(gen)
+            loss_G = criterion(D_gen, real_lbl)  # want D to label fakes as real
+
+            optim_G.zero_grad(set_to_none=True)
+            loss_G.backward()
+            optim_G.step()
+
+            d_loss_epoch += loss_D.item() * bsz
+            g_loss_epoch += loss_G.item() * bsz
+
+            # Update tqdm postfix with running averages
+            pbar.set_postfix({
+                "D_loss": f"{d_loss_epoch / n_seen:.4f}",
+                "G_loss": f"{g_loss_epoch / n_seen:.4f}"
+            })
+
+        print(f"[Epoch {epoch:03d}] D_loss={(d_loss_epoch/n_seen):.4f} | G_loss={(g_loss_epoch/n_seen):.4f}")
+
+    return {'G': G, 'D': D}
